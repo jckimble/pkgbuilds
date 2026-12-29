@@ -57,6 +57,22 @@ def plan(official, previous, available, sources, fingerprint, helper, force=Fals
     return {"schema": 1, "fingerprint": fingerprint, "packages": desired, "build": build,
             "removed": removed, "official": official_skips, "stale": stale}
 
+def package_sources():
+    # Enumerate gitlinks from the parent commit, before any AUR clone.
+    # Packages promoted to extra can disappear from the AUR entirely.
+    sources = {}
+    tree = subprocess.check_output(["git", "ls-tree", "-z", "HEAD"], text=True)
+    for record in tree.split("\0"):
+        if not record:
+            continue
+        meta, name = record.split("\t", 1)
+        mode, kind, revision = meta.split()
+        if mode == "160000" or (kind == "tree" and pathlib.Path(name, "PKGBUILD").is_file()):
+            if not NAME.fullmatch(name):
+                raise ValueError("invalid package name: " + name)
+            sources[name] = revision
+    return sources
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true")
@@ -71,12 +87,7 @@ def main():
             official[cols[1]] = cols[2]
     if not {"pacman", "xorg-server", "python"} <= set(official):
         raise ValueError("incomplete official package database")
-    sources = {}
-    for p in sorted(pathlib.Path(".").glob("*/PKGBUILD")):
-        name = p.parent.name
-        if not NAME.fullmatch(name):
-            raise ValueError("invalid package name: " + name)
-        sources[name] = run("git", "rev-parse", "HEAD:" + name)
+    sources = package_sources()
     previous = read_json("previous-manifest.json", {})
     release = read_json("release.json", {"assets": []})
     available = {a["name"] for a in release["assets"]}

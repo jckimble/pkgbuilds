@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('package-pr-{0}', github.event.pull_request.number) || 'release' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   renew:
@@ -67,7 +67,6 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request' && github.sha || needs.renew.outputs.head }}
           fetch-depth: 0
-          submodules: recursive
           persist-credentials: false
       - id: head
         run: |
@@ -75,15 +74,13 @@ jobs:
           echo "release=$(date +%s)" >> "$GITHUB_OUTPUT"
       - id: config
         uses: ./.github/actions/load-config
-      - name: Verify every configured submodule
+      - name: Verify Git submodule links without cloning obsolete AUR repositories
         run: |
           set -euo pipefail
           git config -f .gitmodules --get-regexp '^submodule\..*\.path$' > /tmp/submodules
-          while read -r key path; do
-            test "$(git ls-tree HEAD "$path" | cut -d ' ' -f 1)" = 160000
-            test "$(git -C "$path" rev-parse HEAD)" = "$(git rev-parse "HEAD:$path")"
-            test -f "$path/PKGBUILD"
-          done < /tmp/submodules
+          awk '{print $2}' /tmp/submodules | sort > /tmp/configured
+          git ls-tree HEAD | awk '$1=="160000" {print $4}' | sort > /tmp/gitlinks
+          diff -u /tmp/configured /tmp/gitlinks
       - name: Run reconciliation tests
         run: |
           python3 -m unittest discover -s .github/tests -v
@@ -157,7 +154,6 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.head }}
           fetch-depth: 0
-          submodules: recursive
           persist-credentials: false
       - id: config
         uses: ./.github/actions/load-config
@@ -165,6 +161,23 @@ jobs:
         with:
           name: plan-state
           path: .plan
+      - name: Checkout only the selected pinned package and build dependencies
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          checkout_package() {
+            local package="$1"
+            if [[ "$(git ls-tree HEAD "$package" | cut -d ' ' -f 1)" == 160000 ]]; then
+              git submodule update --init -- "$package"
+              test "$(git -C "$package" rev-parse HEAD)" = "$(git rev-parse "HEAD:$package")"
+            fi
+            test -f "$package/PKGBUILD"
+          }
+          checkout_package "$PACKAGE"
+          if [[ "$PACKAGE" == xorgxrdp ]] && jq -e '.packages | has("xrdp")' .plan/plan.json >/dev/null; then
+            checkout_package xrdp
+          fi
       - uses: actions/download-artifact@v4
         if: github.event_name == 'pull_request' && matrix.package == 'jckimble-keyring'
         with:

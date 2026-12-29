@@ -1,6 +1,7 @@
 import importlib.util
 import pathlib
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("plan", pathlib.Path(__file__).parents[1] / "scripts" / "plan.py")
 module = importlib.util.module_from_spec(spec)
@@ -22,6 +23,11 @@ class PlanTests(unittest.TestCase):
                     fingerprint="key", helper="helper")
         args.update(changes)
         return module.plan(**args)
+
+    def test_uncloned_gitlink(self):
+        tree = "160000 commit abc\tgoogle-chrome\0" + "100644 blob def\tREADME.md\0"
+        with patch.object(module.subprocess, "check_output", return_value=tree):
+            self.assertEqual(module.package_sources(), {"google-chrome":"abc"})
 
     def test_unchanged(self):
         self.assertEqual(self.plan()["build"], [])

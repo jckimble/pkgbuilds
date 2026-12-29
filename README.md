@@ -31,7 +31,7 @@ Then run `sudo pacman -Syu jckimble-keyring`. Never disable signature verificati
 
 ## Automated reconciliation
 
-- A daily scheduled run, a push to master, or a manual run of **Reconcile Package Repository** compares the current package pins and official repository versions against `build-manifest.json` in the release. Missing packages/signatures and changed source pins trigger builds; exact-name packages now in core/extra are excluded and their old assets removed after publication.
+- A daily scheduled run, a push to master, or a manual run of **Reconcile Package Repository** compares the current package pins and official repository versions against `build-manifest.json` in the release. The planner reads Git links without cloning and fetches only packages needing a build. Missing packages/signatures and changed source pins trigger builds; exact-name packages now in core/extra are excluded and their old assets removed after publication.
 - xorgxrdp rebuilds when xrdp or the official Xorg server version changes; yay rebuilds for pacman changes and pacrepo-cli for Python major/minor changes. These ABI-sensitive packages get a local pkgrel suffix so clients receive rebuilt binaries as updates.
 - Builds are unsigned; source archives are cached and makepkg still checks upstream checksums/PGP signatures. Signing happens in a separate job after all builds succeed. No production secret is passed to an AUR build.
 - PRs stage a signed repository using an ephemeral CI-only key, require signed database/package installation in a fresh Arch container, and never write release assets. Validated Dependabot PRs auto-merge only when their exact head revision passed; the publisher is explicitly dispatched after the merge.
