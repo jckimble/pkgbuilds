@@ -146,7 +146,7 @@ jobs:
 
   build:
     needs: plan
-    if: needs.plan.outputs.packages != '[]'
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.packages != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -196,7 +196,7 @@ jobs:
 
   stage:
     needs: [plan, build]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.publish == 'true' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.publish == 'true' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.packages == '[]'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -247,7 +247,7 @@ jobs:
 
   publish:
     needs: [plan, stage]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && needs.stage.result == 'success'
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && needs.plan.result == 'success' && needs.stage.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
