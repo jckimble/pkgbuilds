@@ -7,12 +7,15 @@
 [submodule "yay"]
 	path = yay
 	url = https://aur.archlinux.org/yay.git
-[submodule "kr-bin"]
-	path = kr-bin
-	url = https://aur.archlinux.org/kr-bin.git
-[submodule "ngrok"]
-	path = ngrok
-	url = https://aur.archlinux.org/ngrok.git
 [submodule "pacrepo-cli"]
 	path = pacrepo-cli
 	url = https://github.com/jckimble/pacrepo-cli.git
+[submodule "xrdp"]
+	path = xrdp
+	url = https://aur.archlinux.org/xrdp.git
+[submodule "xorgxrdp"]
+	path = xorgxrdp
+	url = https://aur.archlinux.org/xorgxrdp.git
+[submodule "jagex-launcher"]
+	path = jagex-launcher
+	url = https://aur.archlinux.org/jagex-launcher.git

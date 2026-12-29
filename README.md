@@ -36,3 +36,9 @@ To build AUR packages of your own selection, fork this repository.  The master b
     "repo_name": "${{ github.repository_owner }}"
 }
 ```
+
+## Desktop packages
+
+The repository includes `google-chrome`, `visual-studio-code-bin`, `xrdp`, `xorgxrdp` and `jagex-launcher` (the official Jagex Linux beta AppImage packaged by the AUR). `xorgxrdp` is built against the pinned `xrdp` package. Packages available under their exact name in Arch's official core or extra repositories are skipped by all package build workflows.
+
+PR validation builds changed packages without publishing. After a change reaches master, the package workflow builds added or modified packages (including repaired submodules), deletes release assets for removed packages, and regenerates the signed repository database. A complete rebuild remains available through the Rebuild Archlinux Repository workflow's manual dispatch.

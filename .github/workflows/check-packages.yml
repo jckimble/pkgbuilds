@@ -1,0 +1,52 @@
+name: Validate Packages
+
+on:
+  pull_request:
+    paths:
+      - '**'
+      - '!README.md'
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.changes.outputs.added }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Verify submodule configuration
+        run: |
+          set -euo pipefail
+          while read -r key path; do
+            test "$(git ls-tree HEAD "$path" | cut -d ' ' -f 1)" = 160000
+            test "$(git -C "$path" rev-parse HEAD)" = "$(git rev-parse "HEAD:$path")"
+            test -f "$path/PKGBUILD"
+          done < <(git config -f .gitmodules --get-regexp '^submodule\..*\.path$')
+      - id: changes
+        name: Find changed packages
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/changed-packages.sh "$BEFORE" HEAD
+  build:
+    needs: changes
+    if: needs.changes.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.changes.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Build ${{ matrix.package }} without publishing
+        uses: ./.github/actions/archlinux
+        env:
+          PACKAGER: GitHub Actions CI
+        with:
+          run: bash .github/scripts/build-package.sh ${{ matrix.package }} unsigned

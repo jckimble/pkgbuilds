@@ -42,16 +42,6 @@ jobs:
     - uses: actions/checkout@v7
       with:
         submodules: recursive
-    - name: Get current version ${{ needs.variables.outputs.package }}
-      continue-on-error: true
-      uses: robinraju/release-downloader@v1.13
-      with:
-        latest: true
-        fileName: ${{ needs.variables.outputs.package }}*
-        tarBall: false
-        zipBall: false
-        out-file-path: ${{ needs.variables.outputs.package }}
-        token: ${{ secrets.GITHUB_TOKEN }}
     - name: Build ${{ needs.variables.outputs.package }}
       uses: ./.github/actions/archlinux
       env:
@@ -59,26 +49,7 @@ jobs:
         SECRET: ${{ secrets.ENCRYPTION_KEY }}
         GPGKEY: ${{ needs.variables.outputs.enc-gpg }}
       with:
-        dir: ${{ needs.variables.outputs.package }}
-        run: makepkg -sr --sign -C -c --noconfirm --noprogressbar
-    - name: Get current repo
-      continue-on-error: true
-      uses: robinraju/release-downloader@v1.13
-      with:
-        latest: true
-        fileName: ${{ needs.variables.outputs.repo-name }}.db.tar.gz
-        out-file-path: ${{ needs.variables.outputs.package }}
-        tarBall: false
-        zipBall: false
-        token: ${{ secrets.GITHUB_TOKEN }}
-    - name: Remove old package from directory
-      uses: ./.github/actions/archlinux
-      continue-on-error: true
-      env:
-        PACKAGER: ${{ needs.variables.outputs.packager }}
-      with:
-        dir: ${{ needs.variables.outputs.package }}
-        run: repo-add -q --nocolor -n -R ${{ needs.variables.outputs.repo-name }}.db.tar.gz ${{ needs.variables.outputs.package }}*.pkg.tar.zst
+        run: bash .github/scripts/build-package.sh ${{ needs.variables.outputs.package }} signed
     - name: Delete old package ${{ needs.variables.outputs.package }}
       continue-on-error: true
       uses: mknejp/delete-release-assets@v1
@@ -87,13 +58,14 @@ jobs:
         tag: repository
         assets: ${{ needs.variables.outputs.package }}*
     - name: Upload new package ${{ needs.variables.outputs.package }}
+      if: hashFiles(format('{0}/*.pkg.tar.zst', needs.variables.outputs.package)) != ''
       uses: svenstaro/upload-release-action@v2
       with:
         repo_token: ${{ secrets.GITHUB_TOKEN }}
         tag: repository
         file: ${{ needs.variables.outputs.package }}/*.pkg.*
         file_glob: true
-        overwrite: false
+        overwrite: true
 
   build-repo:
     runs-on: "ubuntu-latest"
@@ -131,7 +103,7 @@ jobs:
   merge-dependabot-pr:
     name: Merge Dependabot PR
     runs-on: ubuntu-latest
-    if: always() && github.event.pull_request.user.login == 'dependabot[bot]'
+    if: always() && github.event.pull_request.user.login == 'dependabot[bot]' && needs.variables.result == 'success' && (needs.variables.outputs.ecosystem != 'submodules' || needs.build-repo.result == 'success')
     needs:
       - variables
       - build-repo

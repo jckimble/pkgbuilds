@@ -20,8 +20,8 @@ jobs:
       repo-name: ${{ steps.config.outputs.repo-name }}
       packager: ${{ steps.config.outputs.packager }}
 
-      deleted: ${{ steps.deleted-files.outputs.deleted_files }}
-      added: ${{ steps.added-files.outputs.added_files }}
+      deleted: ${{ steps.changes.outputs.deleted }}
+      added: ${{ steps.changes.outputs.added }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,27 +29,11 @@ jobs:
           submodules: recursive
       - id: config
         uses: ./.github/actions/load-config
-      - name: Get deleted files
-        id: deleted-files
-        uses: tj-actions/changed-files@v47
-        with:
-          files_ignore: .github/**
-          json: true
-          json_raw_format: true
-      - run: echo ${{ steps.deleted-files.outputs.deleted_files }}
-      - run: echo ${{ steps.deleted-files.outputs.other_deleted_files }}
-      - name: Get added files
-        id: added-files
-        uses: tj-actions/changed-files@v47
-        with:
-          files_ignore: .github/**
-          dir_names: true
-          dir_names_max_depth: 1
-          dir_names_exclude_root: true
-          json: true
-          json_raw_format: true
-      - run: echo ${{ steps.added-files.outputs.deleted_files }}
-      - run: echo ${{ steps.added-files.outputs.other_deleted_files }}
+      - name: Find changed and removed packages
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/scripts/changed-packages.sh "$BEFORE" HEAD
 
 
   added:
@@ -73,16 +57,23 @@ jobs:
         SECRET: ${{ secrets.ENCRYPTION_KEY }}
         GPGKEY: ${{ needs.variables.outputs.enc-gpg }}
       with:
-        dir: ${{ matrix.package }}
-        run: makepkg -sr --sign -C -c --noconfirm --noprogressbar
+        run: bash .github/scripts/build-package.sh ${{ matrix.package }} signed
+    - name: Remove previous package assets after successful build or official-repo skip
+      continue-on-error: true
+      uses: mknejp/delete-release-assets@v1
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
+        tag: repository
+        assets: ${{ matrix.package }}*
     - name: Upload new package ${{ matrix.package }}
+      if: hashFiles(format('{0}/*.pkg.tar.zst', matrix.package)) != ''
       uses: svenstaro/upload-release-action@v2
       with:
         repo_token: ${{ secrets.GITHUB_TOKEN }}
         tag: repository
         file: ${{ matrix.package }}/*.pkg.*
         file_glob: true
-        overwrite: false
+        overwrite: true
 
   deleted:
     runs-on: ubuntu-latest
@@ -108,7 +99,7 @@ jobs:
       - added
       - deleted
       - variables
-    if: always() && (needs.variables.outputs.deleted != '[]' || needs.variables.outputs.added != '[]')
+    if: always() && needs.variables.result == 'success' && (needs.added.result == 'success' || needs.added.result == 'skipped') && (needs.deleted.result == 'success' || needs.deleted.result == 'skipped') && (needs.variables.outputs.deleted != '[]' || needs.variables.outputs.added != '[]')
     steps:
     - uses: actions/checkout@v7
       with:

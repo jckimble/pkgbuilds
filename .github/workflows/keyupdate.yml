@@ -150,9 +150,9 @@ jobs:
         SECRET: ${{ secrets.ENCRYPTION_KEY }}
         GPGKEY: ${{ needs.variables.outputs.enc-gpg }}
       with:
-        dir: ${{ matrix.package }}
-        run: makepkg -sr --sign -C -c --noconfirm --noprogressbar
+        run: bash .github/scripts/build-package.sh ${{ matrix.package }} signed
     - name: Upload new package ${{ matrix.package }}
+      if: hashFiles(format('{0}/*.pkg.tar.zst', matrix.package)) != ''
       uses: svenstaro/upload-release-action@v2
       with:
         repo_token: ${{ secrets.GITHUB_TOKEN }}
