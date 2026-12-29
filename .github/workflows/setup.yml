@@ -1,114 +1,56 @@
-name: Setup
+name: Bootstrap Signing Key
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - 'config.json'
-      - '.github/workflows/setup.yml'
+  workflow_dispatch:
 
 permissions:
-  packages: write
   contents: write
+  actions: write
 
 concurrency:
-  group: "release"
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  variables:
+  bootstrap:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    outputs:
-      enc-gpg: ${{ steps.config.outputs.enc-gpg }}
-      pub-gpg: ${{ steps.config.outputs.pub-gpg }}
-      email: ${{ steps.config.outputs.email }}
-      name: ${{ steps.config.outputs.name }}
-
-      gpg-key: ${{ steps.get-key.outputs.key }}
-      has-token: ${{ steps.get-key.outputs.has_token }}
-      generate: ${{ steps.get-key.outputs.generate }}
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        submodules: recursive
-        ref: master
-    - id: config
-      uses: ./.github/actions/load-config
-    - id: get-key
-      run: |
-        set_output () {
-          if [[ -z "${ACT}" ]]; then
-            echo "${1}=${2}" | tee -a "${GITHUB_OUTPUT}"
-          else
-            echo "set-output name=${1}::${2}"
-            echo "::set-output name=${1}::${2}"
-          fi
-        }
-        if [ -z "${{ secrets.REPO_TOKEN }}"]; then
-          set_output has_token false
-        else
-          set_output has_token true
-        fi
-        if [ -z "${{ secrets.ENCRYPTION_KEY }}" ]; then
-          set_output key $(head /dev/urandom | tr -dc A-Za-z0-9 | head -c16)
-          set_output generate true
-        else
-          set_output key ${{ secrets.ENCRYPTION_KEY }}
-          if [ ! -f "${{ steps.config.outputs.enc-gpg }}" ]; then
-            set_output generate true
-          else
-            set_output generate false
-          fi
-        fi;
-
-  set-secrets:
-    if: ${{ needs.variables.outputs.has-token == 'true' }}
-    needs: variables
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        app: [actions,dependabot]
-    steps:
-    - uses: actions/checkout@v7
-    - run: (gh secret list -a ${{ matrix.app }} | grep ENCRYPTION_KEY >/dev/null 2>&1) || gh secret set ENCRYPTION_KEY --app ${{ matrix.app }} --body ${{ needs.variables.outputs.gpg-key }}
-      name: Set ${{ matrix.app }} Secret ENCRYPTION_KEY
-      env:
-        GITHUB_TOKEN: ${{ secrets.REPO_TOKEN }}
-    - run: gh secret delete REPO_TOKEN
-      name: Remove REPO_TOKEN
-      env:
-        GITHUB_TOKEN: ${{ secrets.REPO_TOKEN }}
-    
-
-  generate-gpgkey:
-    runs-on: ubuntu-latest
-    needs: variables
-    if: ${{ needs.variables.outputs.generate == 'true' }}
     steps:
       - uses: actions/checkout@v7
-      - name: Generate GPG Key
+        with:
+          ref: master
+      - id: config
+        uses: ./.github/actions/load-config
+      - name: Initialize only if both key files are absent
+        env:
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          ENC: ${{ steps.config.outputs.enc-gpg }}
+          PUB: ${{ steps.config.outputs.pub-gpg }}
+          NAME: ${{ steps.config.outputs.name }}
+          EMAIL: ${{ steps.config.outputs.email }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gpg --full-generate-key --expert --batch <<-END
-          %no-protection
-          Key-Type: eddsa
-          Key-Curve: Ed25519
-          Key-Usage: sign
-          Name-Real: ${{ needs.variables.outputs.name }}
-          Name-Email: ${{ needs.variables.outputs.email }}
-          Expire-Date: 3m
-          %commit
-          END
-      - name: Export Keys
-        run: |
-          rm -f ${{ needs.variables.outputs.enc-gpg }} ${{ needs.variables.outputs.pub-gpg }}
-          KEYID = $(gpg --list-secret-keys --keyid-format=long ${{ needs.variables.outputs.email }} | grep 'sec' | awk 'match($0, /[0-9A-Z]{16}/) {print substr($0, RSTART, RLENGTH)}')
-          gpg --armor --export-secret-key $KEYID | openssl aes-256-cbc -a -salt -pbkdf2 -out ${{ needs.variables.outputs.enc-gpg }} -pass pass:${{ needs.variables.outputs.gpg-key }}
-          gpg --batch --output ${{ needs.variables.outputs.pub-gpg }} --armor --export $KEYID
-      - name: Push Changes
-        run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add ${{ needs.variables.outputs.enc-gpg }} ${{ needs.variables.outputs.pub-gpg }}
-          git commit -m "chore: Generate GPG Key"
-          git push -u origin master
-
+          set -euo pipefail
+          if [[ -e "$ENC" && -e "$PUB" ]]; then
+            echo "Existing signing identity retained."
+            exit 0
+          fi
+          if [[ -e "$ENC" || -e "$PUB" ]]; then
+            echo "::error::One signing key file is missing; refusing to rotate an existing identity."
+            exit 1
+          fi
+          : "${ENCRYPTION_KEY:?configure the repository Actions secret ENCRYPTION_KEY first}"
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          chmod 700 "$GNUPGHOME"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          gpg --batch --passphrase '' --quick-generate-key "$NAME <$EMAIL>" ed25519 sign 1y
+          mkdir -p "$(dirname "$ENC")" "$(dirname "$PUB")"
+          gpg --batch --armor --export-secret-keys | openssl aes-256-cbc -a -salt -pbkdf2 -pass env:ENCRYPTION_KEY -out "$ENC"
+          gpg --batch --armor --export > "$PUB"
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -- "$ENC" "$PUB"
+          git commit -m 'Bootstrap repository signing key'
+          git push origin HEAD:master
+          gh workflow run push.yml --ref master

@@ -1,139 +1,284 @@
-name: Add/Remove Packages
+name: Reconcile Package Repository
 
 on:
+  pull_request:
   push:
-    branches:
-      - master
+    branches: [master]
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild every non-official package
+        type: boolean
+        default: false
 
 permissions:
-  packages: write
-  contents: write
+  contents: read
 
 concurrency:
-  group: "release"
+  group: ${{ github.event_name == 'pull_request' && format('package-pr-{0}', github.event.pull_request.number) || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  variables:
+  renew:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
-      enc-gpg: ${{ steps.config.outputs.enc-gpg }}
-      repo-name: ${{ steps.config.outputs.repo-name }}
-      packager: ${{ steps.config.outputs.packager }}
-
-      deleted: ${{ steps.deleted-files.outputs.deleted_files }}
-      added: ${{ steps.added-files.outputs.added_files }}
+      head: ${{ steps.head.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: master
           fetch-depth: 0
-          submodules: recursive
       - id: config
         uses: ./.github/actions/load-config
-      - name: Get deleted files
-        id: deleted-files
-        uses: tj-actions/changed-files@v47
+      - name: Check and renew the existing signing key
+        env:
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          ENC: ${{ steps.config.outputs.enc-gpg }}
+          PUB: ${{ steps.config.outputs.pub-gpg }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/renew-key.sh "$ENC" "$PUB"
+          if ! git diff --quiet -- "$ENC" "$PUB"; then
+            git config user.name 'github-actions[bot]'
+            git config user.email 'github-actions[bot]@users.noreply.github.com'
+            git add -- "$ENC" "$PUB"
+            git commit -m "Renew repository signing key"
+            git push origin HEAD:master
+          fi
+      - id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  plan:
+    needs: renew
+    if: always() && (needs.renew.result == 'success' || (github.event_name == 'pull_request' && needs.renew.result == 'skipped'))
+    runs-on: ubuntu-latest
+    outputs:
+      head: ${{ steps.head.outputs.sha }}
+      packages: ${{ steps.plan.outputs.packages }}
+      publish: ${{ steps.plan.outputs.publish }}
+      release: ${{ steps.head.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
         with:
-          files_ignore: .github/**
-          json: true
-          json_raw_format: true
-      - run: echo ${{ steps.deleted-files.outputs.deleted_files }}
-      - run: echo ${{ steps.deleted-files.outputs.other_deleted_files }}
-      - name: Get added files
-        id: added-files
-        uses: tj-actions/changed-files@v47
+          ref: ${{ github.event_name == 'pull_request' && github.sha || needs.renew.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: head
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "release=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - id: config
+        uses: ./.github/actions/load-config
+      - name: Verify Git submodule links without cloning obsolete AUR repositories
+        run: |
+          set -euo pipefail
+          git config -f .gitmodules --get-regexp '^submodule\..*\.path$' > /tmp/submodules
+          awk '{print $2}' /tmp/submodules | sort > /tmp/configured
+          git ls-tree HEAD | awk '$1=="160000" {print $4}' | sort > /tmp/gitlinks
+          diff -u /tmp/configured /tmp/gitlinks
+      - name: Run reconciliation tests
+        run: |
+          python3 -m unittest discover -s .github/tests -v
+          bash .github/tests/test_renew.sh
+          for script in .github/scripts/*.sh .github/actions/archlinux/entrypoint.sh; do bash -n "$script"; done
+      - name: Read official package versions and existing release checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker run --rm archlinux:base-devel bash -euc 'pacman -Sy --noconfirm >&2; pacman -Sl core extra' > official.txt
+          bash .github/scripts/read-release.sh
+      - id: plan
+        name: Compute incremental build plan
+        env:
+          PUB: ${{ steps.config.outputs.pub-gpg }}
+          REPO: ${{ steps.config.outputs.repo-name }}
+          FORCE: ${{ inputs.force }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          fingerprint=$(gpg --batch --with-colons --show-keys "$PUB" | awk -F: '$1=="fpr" {print $10; exit}')
+          test -n "$fingerprint"
+          args=()
+          if [[ "$FORCE" == true ]]; then args+=(--force); fi
+          if [[ "$EVENT" == pull_request ]]; then args+=(--test); fi
+          python3 .github/scripts/plan.py --repo "$REPO" --fingerprint "$fingerprint" "${args[@]}"
+      - name: Generate disposable PR signing key
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          chmod 700 "$GNUPGHOME"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          mkdir -p test-public test-secret
+          gpg --batch --passphrase '' --quick-generate-key 'Package CI <ci@example.invalid>' ed25519 sign 1d
+          gpg --batch --armor --export > test-public/public.gpg
+          gpg --batch --armor --export-secret-keys > test-secret/disposable-ci-key.asc
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
         with:
-          files_ignore: .github/**
-          dir_names: true
-          dir_names_max_depth: 1
-          dir_names_exclude_root: true
-          json: true
-          json_raw_format: true
-      - run: echo ${{ steps.added-files.outputs.deleted_files }}
-      - run: echo ${{ steps.added-files.outputs.other_deleted_files }}
+          name: test-public
+          path: test-public/public.gpg
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: test-secret
+          path: test-secret/disposable-ci-key.asc
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.publish == 'true'
+        with:
+          name: plan-state
+          path: |
+            plan.json
+            release.json
+            previous-manifest.json
+          retention-days: 2
 
-
-  added:
+  build:
+    needs: plan
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.packages != '[]'
     runs-on: ubuntu-latest
-    needs: variables
-    
-    if: ${{ needs.variables.outputs.added != '[]' }}
-
     strategy:
+      fail-fast: false
       matrix:
-        package: ${{ fromJson(needs.variables.outputs.added) }}
-
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
     steps:
-    - uses: actions/checkout@v7
-      with:
-        submodules: recursive
-    - name: Build ${{ matrix.package }}
-      uses: ./.github/actions/archlinux
-      env:
-        PACKAGER: ${{ needs.variables.outputs.packager }}
-        SECRET: ${{ secrets.ENCRYPTION_KEY }}
-        GPGKEY: ${{ needs.variables.outputs.enc-gpg }}
-      with:
-        dir: ${{ matrix.package }}
-        run: makepkg -sr --sign -C -c --noconfirm --noprogressbar
-    - name: Upload new package ${{ matrix.package }}
-      uses: svenstaro/upload-release-action@v2
-      with:
-        repo_token: ${{ secrets.GITHUB_TOKEN }}
-        tag: repository
-        file: ${{ matrix.package }}/*.pkg.*
-        file_glob: true
-        overwrite: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: config
+        uses: ./.github/actions/load-config
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan-state
+          path: .plan
+      - name: Checkout only the selected pinned package and build dependencies
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          checkout_package() {
+            local package="$1"
+            if [[ "$(git ls-tree HEAD "$package" | cut -d ' ' -f 1)" == 160000 ]]; then
+              git submodule update --init -- "$package"
+              test "$(git -C "$package" rev-parse HEAD)" = "$(git rev-parse "HEAD:$package")"
+            fi
+            test -f "$package/PKGBUILD"
+          }
+          checkout_package "$PACKAGE"
+          if [[ "$PACKAGE" == xorgxrdp ]] && jq -e '.packages | has("xrdp")' .plan/plan.json >/dev/null; then
+            checkout_package xrdp
+          fi
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request' && matrix.package == 'jckimble-keyring'
+        with:
+          name: test-public
+          path: test-public
+      - name: Use disposable key in PR keyring package
+        if: github.event_name == 'pull_request' && matrix.package == 'jckimble-keyring'
+        run: cp test-public/public.gpg jckimble-keyring/public.gpg
+      - name: Cache verified upstream source downloads
+        if: matrix.package != 'jckimble-keyring' && matrix.package != 'pacrepo-cli'
+        uses: actions/cache@v4
+        with:
+          path: .source-cache
+          key: aur-source-${{ matrix.package }}-${{ hashFiles(format('{0}/PKGBUILD', matrix.package), 'xrdp/PKGBUILD') }}
+          restore-keys: |
+            aur-source-${{ matrix.package }}-
+      - name: Build ${{ matrix.package }} (no production signing secrets)
+        uses: ./.github/actions/archlinux
+        env:
+          PACKAGER: ${{ steps.config.outputs.packager }}
+        with:
+          run: bash .github/scripts/build-package.sh ${{ matrix.package }} ${{ needs.plan.outputs.release }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.package }}
+          path: ${{ matrix.package }}/*.pkg.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
 
-  deleted:
+  stage:
+    needs: [plan, build]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.publish == 'true' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.packages == '[]'))
     runs-on: ubuntu-latest
-    needs: variables
-
-    if: ${{ needs.variables.outputs.deleted != '[]' }}
-
-    strategy:
-      matrix:
-        package: ${{ fromJson(needs.variables.outputs.deleted) }}
-    
     steps:
-    - name: Delete old package ${{ matrix.package }}
-      uses: mknejp/delete-release-assets@v1
-      with:
-        token: ${{ secrets.GITHUB_TOKEN }}
-        tag: repository
-        assets: ${{ matrix.package }}*
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+          persist-credentials: false
+      - id: config
+        uses: ./.github/actions/load-config
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan-state
+      - uses: actions/download-artifact@v4
+        if: needs.build.result == 'success'
+        with:
+          pattern: package-*
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: test-secret
+          path: test-secret
+      - name: Sign and assemble staged repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENCRYPTION_KEY: ${{ github.event_name != 'pull_request' && secrets.ENCRYPTION_KEY || '' }}
+          REPO: ${{ steps.config.outputs.repo-name }}
+          PUB: ${{ steps.config.outputs.pub-gpg }}
+          ENC: ${{ steps.config.outputs.enc-gpg }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$EVENT" == pull_request ]]; then args+=(--test-key test-secret/disposable-ci-key.asc); fi
+          python3 .github/scripts/stage.py --repo "$REPO" --public "$PUB" --encrypted "$ENC" "${args[@]}"
+      - name: Install staged signed packages in a clean Arch container
+        env:
+          REPO: ${{ steps.config.outputs.repo-name }}
+        run: |
+          docker run --rm -v "$PWD/stage:/repo:ro" -v "$PWD/.github/scripts/smoke-repo.sh:/smoke.sh:ro" archlinux:base-devel bash /smoke.sh "$REPO" file:///repo
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: validated-repository
+          path: stage/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
 
-  build-repo:
+  publish:
+    needs: [plan, stage]
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && needs.plan.result == 'success' && needs.stage.result == 'success'
     runs-on: ubuntu-latest
-    needs:
-      - added
-      - deleted
-      - variables
-    if: always() && (needs.variables.outputs.deleted != '[]' || needs.variables.outputs.added != '[]')
+    permissions:
+      contents: write
     steps:
-    - uses: actions/checkout@v7
-      with:
-        ref: master
-    - name: Get current packages
-      uses: robinraju/release-downloader@v1.13
-      with:
-        latest: true
-        fileName: '*.pkg.*'
-        tarBall: false
-        zipBall: false
-        token: ${{ secrets.GITHUB_TOKEN }}
-    - name: Build Repo
-      uses: ./.github/actions/archlinux
-      env:
-        PACKAGER: ${{ needs.variables.outputs.packager }}
-        SECRET: ${{ secrets.ENCRYPTION_KEY }}
-        GPGKEY: ${{ needs.variables.outputs.enc-gpg }}
-      with:
-        run: repo-add -s -q --nocolor -n -R ${{ needs.variables.outputs.repo-name }}.db.tar.gz *.pkg.tar.zst
-    - name: Upload new repo
-      uses: svenstaro/upload-release-action@v2
-      with:
-        repo_token: ${{ secrets.GITHUB_TOKEN }}
-        tag: repository
-        file: ${{ needs.variables.outputs.repo-name }}.db*
-        file_glob: true
-        overwrite: true
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+          persist-credentials: false
+      - id: config
+        uses: ./.github/actions/load-config
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-repository
+          path: stage
+      - name: Publish validated packages and database, then clean old assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ steps.config.outputs.repo-name }}
+          HEAD_SHA: ${{ needs.plan.outputs.head }}
+        run: python3 .github/scripts/publish.py --repo "$REPO" --head "$HEAD_SHA"
