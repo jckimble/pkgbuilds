@@ -2,64 +2,38 @@ name: Load config.json
 description: Load base configuration
 outputs:
   enc-gpg:
-    description: "Encrypted GPG Key"
     value: ${{ steps.config.outputs.enc_gpg }}
-  pub-gpg: 
-    description: "Public GPG Key"
+  pub-gpg:
     value: ${{ steps.config.outputs.pub_gpg }}
-  name: 
-    description: "Real Name"
+  name:
     value: ${{ steps.config.outputs.name }}
-  email: 
-    description: "Email"
+  email:
     value: ${{ steps.config.outputs.email }}
-  repo-name: 
-    description: "Repo Name"
-    value: ${{ steps.config.outputs.repo_name}}
-  packager: 
-    description: "Packager"
+  repo-name:
+    value: ${{ steps.config.outputs.repo_name }}
+  packager:
     value: ${{ steps.config.outputs.packager }}
-
 runs:
   using: composite
   steps:
     - id: config
       shell: bash
+      env:
+        OWNER: ${{ github.repository_owner }}
       run: |
-        set_output () {
-          if [[ -z "${ACT}" ]]; then
-            echo "${1}=${2}" | tee -a "${GITHUB_OUTPUT}"
+        set -euo pipefail
+        config=config.json
+        value() {
+          if [[ -f "$config" ]]; then
+            jq -r --arg key "$1" --arg fallback "$2" '.[$key] // $fallback' "$config"
           else
-            echo "set-output name=${1}::${2}"
-            echo "::set-output name=${1}::${2}"
+            printf '%s\n' "$2"
           fi
         }
-        getVal(){
-          if [ ! -f config.json ]; then
-            set_output ${1} ${2}
-            return
-          fi
-          val=`cat config.json | jq -r .${1}`
-          if [ "${val}" == "null" ]; then
-            set_output ${1} ${2}
-            return
-          fi
-          set_output ${1} $val
-        }
-        getVal enc_gpg key.gpg.enc
-        getVal pub_gpg public.gpg
-        getVal name "GitHub Action"
-        getVal email github-action@users.noreply.github.com
-        getVal repo_name ${{ github.repository_owner }}
-    - id: packager
-      shell: bash
-      run: |
-        set_output () {
-          if [[ -z "${ACT}" ]]; then
-            echo "${1}=${2}" | tee -a "${GITHUB_OUTPUT}"
-          else
-            echo "set-output name=${1}::${2}"
-            echo "::set-output name=${1}::${2}"
-          fi
-        }
-        set_output packager "${{ steps.config.outputs.name }} <${{ steps.config.outputs.email }}>"
+        enc=$(value enc_gpg key.gpg.enc)
+        pub=$(value pub_gpg public.gpg)
+        name=$(value name 'GitHub Action')
+        email=$(value email github-action@users.noreply.github.com)
+        repo=$(value repo_name "$OWNER")
+        [[ "$repo" =~ ^[a-zA-Z0-9_-]+$ ]]
+        printf 'enc_gpg=%s\npub_gpg=%s\nname=%s\nemail=%s\nrepo_name=%s\npackager=%s <%s>\n' "$enc" "$pub" "$name" "$email" "$repo" "$name" "$email" >> "$GITHUB_OUTPUT"

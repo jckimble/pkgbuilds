@@ -1,21 +1,13 @@
-#!/bin/bash
-set -ex
+#!/usr/bin/env bash
+set -euo pipefail
 pacman-key --init
 pacman -Syuq --noconfirm --noprogressbar --ignore linux --ignore linux-firmware --needed
-
-og=$(stat -c '%u:%g' .)
-od=$(pwd)
-chown -R build: .
-
-if [ ! -z "${SECRET}" ]; then
-openssl aes-256-cbc -d -a -pbkdf2 -in ${GPGKEY} -pass pass:${SECRET} | sudo -u build gpg --import
-unset GPGKEY
-unset SECRET
-fi
-
-cd $1
+owner=$(stat -c '%u:%g' .)
+workspace="$PWD"
+trap 'chown -R "$owner" "$workspace"' EXIT
+chown -R build: "$workspace"
+cd "${1:?directory}"
 shift
-sudo -u build --preserve-env=PACKAGER $@
-
-cd "$od"
-chown -R "$og" .
+# Composite action accepts one simple command string.
+read -r -a command <<< "${1:?command}"
+sudo -u build --preserve-env=PACKAGER "${command[@]}"
