@@ -2,7 +2,7 @@ post_install() {
     post_upgrade || return
     # Do not rewrite a repo that has already been configured by Ansible/user.
     if ! grep -Eq '^[[:space:]]*\[jckimble\][[:space:]]*$' /etc/pacman.conf; then
-        /usr/bin/pacrepo-cli add --siglevel 'Required DatabaseRequired' jckimble https://github.com/jckimble/pkgbuilds/releases/download/repository
+        printf '\n[jckimble]\nSigLevel = Required DatabaseRequired\nServer = https://github.com/jckimble/pkgbuilds/releases/download/repository\n' >> /etc/pacman.conf
     fi
 }
 

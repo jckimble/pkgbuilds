@@ -8,11 +8,11 @@ url="https://github.com/jckimble/pkgbuilds"
 license=('ISC')
 source=(public.gpg)
 sha256sums=(SKIP)
-depends=(pacman pacrepo-cli)
+depends=(pacman)
 install=jckimble-keyring.install
 
 pkgver() {
-  date -u -d "@$(git -C "$startdir" log -1 --format=%ct -- public.gpg)" +%Y%m%d%H%M%S
+  date -u -d "@$(git -C "$startdir" log -1 --format=%ct -- .)" +%Y%m%d%H%M%S
 }
 
 package() {
