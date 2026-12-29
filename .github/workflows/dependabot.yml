@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   variables:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     outputs:
       enc-gpg: ${{ steps.config.outputs.enc-gpg }}
@@ -130,7 +131,7 @@ jobs:
   merge-dependabot-pr:
     name: Merge Dependabot PR
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && github.event.pull_request.user.login == 'dependabot[bot]'
     needs:
       - variables
       - build-repo
