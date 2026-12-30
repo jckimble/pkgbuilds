@@ -119,19 +119,19 @@ jobs:
           gpg --batch --passphrase '' --quick-generate-key 'Package CI <ci@example.invalid>' ed25519 sign 1d
           gpg --batch --armor --export > test-public/public.gpg
           gpg --batch --armor --export-secret-keys > test-secret/disposable-ci-key.asc
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name == 'pull_request'
         with:
           name: test-public
           path: test-public/public.gpg
           retention-days: 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name == 'pull_request'
         with:
           name: test-secret
           path: test-secret/disposable-ci-key.asc
           retention-days: 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.plan.outputs.publish == 'true'
         with:
           name: plan-state
@@ -200,7 +200,7 @@ jobs:
           PACKAGER: ${{ steps.config.outputs.packager }}
         with:
           run: bash .github/scripts/build-package.sh ${{ matrix.package }} ${{ needs.plan.outputs.release }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.package }}
           path: ${{ matrix.package }}/*.pkg.tar.zst
@@ -250,7 +250,7 @@ jobs:
           REPO: ${{ steps.config.outputs.repo-name }}
         run: |
           docker run --rm -v "$PWD/stage:/repo:ro" -v "$PWD/.github/scripts/smoke-repo.sh:/smoke.sh:ro" archlinux:base-devel bash /smoke.sh "$REPO" file:///repo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
         with:
           name: validated-repository
