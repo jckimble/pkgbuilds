@@ -25,10 +25,10 @@ def plan(official, previous, available, sources, fingerprint, helper, force=Fals
         if name in official:
             continue
         deps = {}
-        if name == "xorgxrdp":
+        if name in ("xorgxrdp", "xorgxrdp-glamor"):
             deps = {"xorg-server": official["xorg-server"], "xrdp": official.get("xrdp", sources.get("xrdp"))}
             if deps["xrdp"] is None:
-                raise ValueError("xorgxrdp requires xrdp")
+                raise ValueError(name + " requires xrdp")
         elif name == "pipewire-module-xrdp":
             deps = {"libpipewire": official["libpipewire"]}
         elif name == "yay":

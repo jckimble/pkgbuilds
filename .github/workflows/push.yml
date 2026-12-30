@@ -175,7 +175,7 @@ jobs:
             test -f "$package/PKGBUILD"
           }
           checkout_package "$PACKAGE"
-          if [[ "$PACKAGE" == xorgxrdp ]] && jq -e '.packages | has("xrdp")' .plan/plan.json >/dev/null; then
+          if [[ "$PACKAGE" == xorgxrdp || "$PACKAGE" == xorgxrdp-glamor ]] && jq -e '.packages | has("xrdp")' .plan/plan.json >/dev/null; then
             checkout_package xrdp
           fi
       - uses: actions/download-artifact@v4

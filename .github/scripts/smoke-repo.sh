@@ -15,9 +15,17 @@ pacman -Sl "$repo" | awk '{print $2}' | sort > /tmp/repo-packages
 diff -u /repo/expected-packages.txt /tmp/repo-packages
 mapfile -t names < /repo/expected-packages.txt
 targets=()
-for name in "${names[@]}"; do targets+=("$repo/$name"); done
+installed=()
+for name in "${names[@]}"; do
+    if [[ "$name" == xorgxrdp-glamor ]] && grep -Fxq xorgxrdp /repo/expected-packages.txt; then
+        # The variants deliberately conflict. Exercise the replacement below.
+        continue
+    fi
+    targets+=("$repo/$name")
+    installed+=("$name")
+done
 pacman -S --noconfirm --needed "${targets[@]}"
-pacman -Q "${names[@]}"
+pacman -Q "${installed[@]}"
 if grep -Fxq pacrepo-cli /repo/expected-packages.txt; then
     pacrepo-cli --help >/dev/null
 fi
@@ -27,6 +35,22 @@ if grep -Fxq xrdp /repo/expected-packages.txt; then
 fi
 if grep -Fxq xorgxrdp /repo/expected-packages.txt; then
     test -f /usr/lib/xorg/modules/drivers/xrdpdev_drv.so
+fi
+if grep -Fxq xorgxrdp-glamor /repo/expected-packages.txt; then
+    if grep -Fxq xorgxrdp /repo/expected-packages.txt; then
+        # The repository is disposable: test both explicit variant transitions.
+        pacman -S --noconfirm --ask=4 --needed "$repo/xorgxrdp-glamor"
+        if pacman -Q xorgxrdp >/dev/null 2>&1; then exit 1; fi
+    fi
+    pacman -Q xorgxrdp-glamor
+    test -f /usr/lib/xorg/modules/drivers/xrdpdev_drv.so
+    test -f /usr/lib/xorg/modules/libxorgxrdp.so
+    ldd /usr/lib/xorg/modules/libxorgxrdp.so | grep -F libglamoregl.so
+    if grep -Fxq xorgxrdp /repo/expected-packages.txt; then
+        pacman -S --noconfirm --ask=4 --needed "$repo/xorgxrdp"
+        pacman -Q xorgxrdp
+        if pacman -Q xorgxrdp-glamor >/dev/null 2>&1; then exit 1; fi
+    fi
 fi
 if grep -Fxq jagex-launcher /repo/expected-packages.txt; then
     test -x /usr/bin/jagex-launcher
