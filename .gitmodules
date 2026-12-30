@@ -19,3 +19,6 @@
 [submodule "jagex-launcher"]
 	path = jagex-launcher
 	url = https://aur.archlinux.org/jagex-launcher.git
+[submodule "pipewire-module-xrdp"]
+	path = pipewire-module-xrdp
+	url = https://aur.archlinux.org/pipewire-module-xrdp.git

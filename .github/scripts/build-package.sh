@@ -33,6 +33,7 @@ check_version() {
 }
 case "$package" in
     xorgxrdp) check_version xorg-server ;;
+    pipewire-module-xrdp) check_version libpipewire ;;
     yay) check_version pacman ;;
     pacrepo-cli) check_version python ;;
 esac
@@ -63,7 +64,7 @@ cd "$package"
 # A locally rebuilt binary must be offered as an upgrade after an ABI
 # change even when the upstream package version hasn't changed.
 case "$package" in
-    xorgxrdp|yay|pacrepo-cli)
+    xorgxrdp|pipewire-module-xrdp|yay|pacrepo-cli)
         printf '\n_repo_rebuild=%s\n' "$release" >> PKGBUILD
         cat >> PKGBUILD <<'EOF'
 # Repository-local rebuild revision; preserve upstream pkgrel ordering.
