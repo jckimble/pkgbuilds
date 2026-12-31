@@ -188,7 +188,7 @@ jobs:
         run: cp test-public/public.gpg jckimble-keyring/public.gpg
       - name: Cache verified upstream source downloads
         if: matrix.package != 'jckimble-keyring' && matrix.package != 'pacrepo-cli'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .source-cache
           key: aur-source-${{ matrix.package }}-${{ hashFiles(format('{0}/PKGBUILD', matrix.package), 'xrdp/PKGBUILD') }}
