@@ -157,7 +157,7 @@ jobs:
           persist-credentials: false
       - id: config
         uses: ./.github/actions/load-config
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: plan-state
           path: .plan
@@ -178,7 +178,7 @@ jobs:
           if [[ "$PACKAGE" == xorgxrdp || "$PACKAGE" == xorgxrdp-glamor ]] && jq -e '.packages | has("xrdp")' .plan/plan.json >/dev/null; then
             checkout_package xrdp
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: github.event_name == 'pull_request' && matrix.package == 'jckimble-keyring'
         with:
           name: test-public
@@ -219,15 +219,15 @@ jobs:
           persist-credentials: false
       - id: config
         uses: ./.github/actions/load-config
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: plan-state
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: needs.build.result == 'success'
         with:
           pattern: package-*
           path: artifacts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: github.event_name == 'pull_request'
         with:
           name: test-secret
@@ -272,7 +272,7 @@ jobs:
           persist-credentials: false
       - id: config
         uses: ./.github/actions/load-config
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: validated-repository
           path: stage
