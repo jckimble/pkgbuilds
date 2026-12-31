@@ -38,7 +38,7 @@ Then run `sudo pacman -Syu jckimble-keyring`. Never disable signature verificati
 - The publisher tests the candidate repository before uploading it, uploads content-addressed package/signature pairs first, backs up fixed database assets, replaces them, tests installation from the live URL, writes the checkpoint, and only then deletes obsolete assets. The immediately previous generation of still-supported packages is retained for cached pacman databases, but removed/promoted packages are not retained. GitHub Releases cannot atomically replace multiple fixed assets; failures restore the backed-up database assets best-effort, and the next reconciliation retries.
 - Key expiry is checked on every production reconciliation. When less than 90 days remain, GnuPG extends the existing key to one year, commits its updated certificate and encrypted private key, and rebuilds the keyring. The fingerprint remains unchanged.
 
-The regular `xorgxrdp` and GPU-enabled `xorgxrdp-glamor` packages conflict by design; install only one. The signed-repository smoke test installs and switches between both variants, never co-installs them.
+The regular `xorgxrdp` and GPU-enabled `xorgxrdp-glamor` packages conflict by design; install only one. The signed-repository smoke test installs and switches between both variants, never co-installs them. Separate debug packages are disabled for these two drivers because their generated debug symbols occupy identical file paths.
 
 ## Maintaining or rebuilding
 

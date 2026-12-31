@@ -87,4 +87,13 @@ if [[ "$package" == pacrepo-cli ]]; then
     printf '\ndepends+=(python-click)\n' >> PKGBUILD
 fi
 
+# Both xorgxrdp variants install the same module paths. makepkg's generated
+# split debug packages otherwise collide even though the main packages declare
+# their conflict. These desktop drivers do not need separate debug packages.
+case "$package" in
+    xorgxrdp|xorgxrdp-glamor)
+        printf '\noptions+=(!debug)\n' >> PKGBUILD
+        ;;
+esac
+
 makepkg -s -C -c --noconfirm --noprogressbar
