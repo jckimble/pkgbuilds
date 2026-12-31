@@ -40,16 +40,26 @@ if grep -Fxq xorgxrdp-glamor /repo/expected-packages.txt; then
     if grep -Fxq xorgxrdp /repo/expected-packages.txt; then
         # The repository is disposable: test both explicit variant transitions.
         pacman -S --noconfirm --ask=4 --needed "$repo/xorgxrdp-glamor"
-        if pacman -Q xorgxrdp >/dev/null 2>&1; then exit 1; fi
+        if pacman -Qq | grep -Fx xorgxrdp >/dev/null; then
+            echo "ERROR: regular xorgxrdp remains installed after GLAMOR replacement" >&2
+            exit 1
+        fi
     fi
-    pacman -Q xorgxrdp-glamor
+    pacman -Qq | grep -Fx xorgxrdp-glamor
     test -f /usr/lib/xorg/modules/drivers/xrdpdev_drv.so
     test -f /usr/lib/xorg/modules/libxorgxrdp.so
-    ldd /usr/lib/xorg/modules/libxorgxrdp.so | grep -F libglamoregl.so
+    # Xorg loads GLAMOR via xf86LoadSubModule, not an ELF DT_NEEDED entry.
+    # Verify the Xorg module and the driver's compiled GLAMOR import.
+    test -f /usr/lib/xorg/modules/libglamoregl.so
+    pacman -S --noconfirm --needed binutils
+    readelf --wide --dyn-syms /usr/lib/xorg/modules/drivers/xrdpdev_drv.so | grep -E '[[:space:]]UND[[:space:]]+glamor_egl_init([[:space:]]|$)'
     if grep -Fxq xorgxrdp /repo/expected-packages.txt; then
         pacman -S --noconfirm --ask=4 --needed "$repo/xorgxrdp"
-        pacman -Q xorgxrdp
-        if pacman -Q xorgxrdp-glamor >/dev/null 2>&1; then exit 1; fi
+        pacman -Qq | grep -Fx xorgxrdp
+        if pacman -Qq | grep -Fx xorgxrdp-glamor >/dev/null; then
+            echo "ERROR: GLAMOR variant remains installed after regular replacement" >&2
+            exit 1
+        fi
     fi
 fi
 if grep -Fxq jagex-launcher /repo/expected-packages.txt; then
