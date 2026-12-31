@@ -22,3 +22,7 @@
 [submodule "pipewire-module-xrdp"]
 	path = pipewire-module-xrdp
 	url = https://aur.archlinux.org/pipewire-module-xrdp.git
+
+[submodule "xorgxrdp-glamor"]
+	path = xorgxrdp-glamor
+	url = https://aur.archlinux.org/xorgxrdp-glamor.git

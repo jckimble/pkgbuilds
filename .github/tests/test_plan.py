@@ -10,7 +10,7 @@ spec.loader.exec_module(module)
 class PlanTests(unittest.TestCase):
     def setUp(self):
         self.official = {"pacman": "7.1-1", "xorg-server": "21.1-1", "python": "3.14.1-1", "libpipewire": "1:1.6.12-1"}
-        self.sources = {"google-chrome": "a", "xrdp": "b", "xorgxrdp": "c", "yay": "d", "pacrepo-cli": "e", "jckimble-keyring": "f", "pipewire-module-xrdp": "g"}
+        self.sources = {"google-chrome": "a", "xrdp": "b", "xorgxrdp": "c", "xorgxrdp-glamor": "h", "yay": "d", "pacrepo-cli": "e", "jckimble-keyring": "f", "pipewire-module-xrdp": "g"}
         self.previous = module.plan(self.official, {}, set(), self.sources, "key", "helper")
         self.assets = set()
         for name, entry in self.previous["packages"].items():
@@ -42,7 +42,7 @@ class PlanTests(unittest.TestCase):
 
     def test_xorg_update(self):
         result = self.plan(official=dict(self.official, **{"xorg-server": "21.2-1"}))
-        self.assertEqual(result["build"], ["xorgxrdp"])
+        self.assertEqual(result["build"], ["xorgxrdp", "xorgxrdp-glamor"])
 
     def test_pipewire_update(self):
         result = self.plan(official=dict(self.official, libpipewire="1:1.6.13-1"))
@@ -50,7 +50,7 @@ class PlanTests(unittest.TestCase):
 
     def test_xrdp_update(self):
         result = self.plan(sources=dict(self.sources, xrdp="new"))
-        self.assertEqual(result["build"], ["xorgxrdp", "xrdp"])
+        self.assertEqual(result["build"], ["xorgxrdp", "xorgxrdp-glamor", "xrdp"])
 
     def test_python_and_pacman_abi(self):
         result = self.plan(official=dict(self.official, python="3.15.0-1", pacman="7.2-1"))
